@@ -770,7 +770,7 @@ class SalesLookupRepository
         $this->applyCommercialDocumentFilters($baseQuery, $filters);
 
         $baseQuery->select('d.id')
-            ->orderByRaw('COALESCE(d.created_at, d.issue_at) DESC')
+            ->orderByRaw('COALESCE(d.issue_at, d.created_at) DESC')
             ->orderBy('d.id', 'desc')
             ->offset(($page - 1) * $limit)
             ->limit($limit);
@@ -907,7 +907,7 @@ class SalesLookupRepository
                 DB::raw("NULLIF(COALESCE(NULLIF(TRIM(CAST(d.vehicle_model_snapshot AS TEXT)), ''), (d.metadata->>'vehicle_model'), (d.metadata->>'vehicleModel')), '') as vehicle_model_snapshot"),
                 DB::raw("TRIM(COALESCE(CONCAT(COALESCE(u_creator.first_name, ''), ' ', COALESCE(u_creator.last_name, '')), '')) as created_by_user_name"),
             ])
-            ->orderByRaw('COALESCE(d.created_at, d.issue_at) DESC')
+            ->orderByRaw('COALESCE(d.issue_at, d.created_at) DESC')
             ->orderBy('d.id', 'desc')
             ->get();
 
@@ -1009,7 +1009,7 @@ class SalesLookupRepository
         $this->applyCommercialDocumentFilters($query, $filters);
 
         return $query
-            ->orderByRaw('COALESCE(d.created_at, d.issue_at) DESC')
+            ->orderByRaw('COALESCE(d.issue_at, d.created_at) DESC')
             ->orderBy('d.id', 'desc')
             ->limit($max)
             ->get();
@@ -2917,11 +2917,11 @@ class SalesLookupRepository
         }
 
         if ($issueDateFrom) {
-            $query->where('d.created_at', '>=', $issueDateFrom . self::DAY_START_SUFFIX);
+            $query->where('d.issue_at', '>=', $issueDateFrom . self::DAY_START_SUFFIX);
         }
 
         if ($issueDateTo) {
-            $query->where('d.created_at', '<=', $issueDateTo . self::DAY_END_SUFFIX);
+            $query->where('d.issue_at', '<=', $issueDateTo . self::DAY_END_SUFFIX);
         }
 
         if ($series !== '') {

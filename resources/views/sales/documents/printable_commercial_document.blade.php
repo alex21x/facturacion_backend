@@ -65,7 +65,7 @@
                         @if ($showVehicleInfo && !empty($vehicleNextOdometer))<div class="line"><span class="k">PROX. KILOMETRAJE:</span><span class="v">{{ $vehicleNextOdometer }}</span></div>@endif
                     </td>
                     <td>
-                        <div class="line"><span class="k">FECHA EMISION:</span><span class="v">{{ $issueDateOnly ?: $issueDate }}</span></div>
+                        <div class="line"><span class="k">FECHA EMISION:</span><span class="v">{{ $issueDate ?: $issueDateOnly }}</span></div>
                         <div class="line"><span class="k">FECHA VENCIMIENTO:</span><span class="v">{{ $dueDate ?: ($issueDateOnly ?: '-') }}</span></div>
                         <div class="line"><span class="k">TIPO DE MONEDA:</span><span class="v">{{ strtoupper(($currencyCode ?? 'PEN') === 'PEN' ? 'SOLES' : ($currencyCode ?? '')) }}</span></div>
                         <div class="line"><span class="k">CODIGO DE PAIS:</span><span class="v">PER</span></div>
@@ -170,7 +170,8 @@
             @if (!empty($companyEmail))<div class="ticket-company-meta">EMAIL: {{ $companyEmail }}</div>@endif
             <div class="ticket-doc-title">{{ $documentKindLabel }}</div>
             <div class="ticket-docno">{{ $series }}-{{ $number }}</div>
-            @if (!empty($issueDateOnly))<div class="ticket-date">{{ $issueDateOnly }}</div>@endif
+            @if (!empty($issueDate))<div class="ticket-date">{{ $issueDate }}</div>
+            @elseif (!empty($issueDateOnly))<div class="ticket-date">{{ $issueDateOnly }}</div>@endif
         </div>
 
         <div class="ticket-divider"></div>

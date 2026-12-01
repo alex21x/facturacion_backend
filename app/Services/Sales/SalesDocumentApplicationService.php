@@ -573,7 +573,7 @@ class SalesDocumentApplicationService implements SalesDocumentApplicationService
                         $seller !== '' ? $seller : ($issuer !== '' ? $issuer : '-'),
                         $issuer !== '' ? $issuer : ($seller !== '' ? $seller : '-'),
                         $actor,
-                        $this->formatDisplayDateOnly((string) ($row->issue_at ?? '')),
+                        $this->formatDisplayDate((string) ($row->issue_at ?? '')),
                         (string) ($row->customer_name ?? ''),
                         (string) ($row->customer_doc_type ?? '-'),
                         (string) ($row->customer_doc_number ?? ''),
@@ -623,7 +623,7 @@ class SalesDocumentApplicationService implements SalesDocumentApplicationService
                     $seller !== '' ? $seller : ($issuer !== '' ? $issuer : '-'),
                     $issuer !== '' ? $issuer : ($seller !== '' ? $seller : '-'),
                     $actor,
-                    $this->formatDisplayDateOnly((string) ($row->issue_at ?? '')),
+                    $this->formatDisplayDate((string) ($row->issue_at ?? '')),
                     (string) ($row->customer_name ?? ''),
                     (string) ($row->customer_doc_type ?? '-'),
                     (string) ($row->customer_doc_number ?? ''),
@@ -1342,7 +1342,7 @@ class SalesDocumentApplicationService implements SalesDocumentApplicationService
         }
 
         $issueDate = $this->formatDisplayDate((string) ($doc->issue_at ?? ''));
-        $dueDate = $this->formatDisplayDate((string) ($doc->due_at ?? ''));
+        $dueDate = $this->formatDisplayDateOnly((string) ($doc->due_at ?? ''));
         $guideNo = trim((string) (
             $metadata['guia']
             ?? $metadata['nro_guia']
@@ -1913,7 +1913,7 @@ class SalesDocumentApplicationService implements SalesDocumentApplicationService
         }
 
         try {
-            return Carbon::parse($value)->format('d/m/Y H:i:s');
+            return Carbon::parse($value)->setTimezone('America/Lima')->format('d/m/Y h:i:s A');
         } catch (\Throwable $e) {
             return $value;
         }

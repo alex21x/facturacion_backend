@@ -4,14 +4,18 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Restaurant\CheckoutRestaurantOrderRequest;
+use App\Http\Requests\Restaurant\AssignProductKitchenRequest;
 use App\Http\Requests\Restaurant\CreateRestaurantOrderRequest;
 use App\Http\Requests\Restaurant\CreateRestaurantTableRequest;
 use App\Http\Requests\Restaurant\UpdateComandaStatusRequest;
 use App\Http\Requests\Restaurant\UpdateRestaurantTableRequest;
+use App\Http\Requests\Restaurant\UpsertKitchenPrinterRequest;
 use App\Http\Requests\Restaurant\UpsertRecipeRequest;
 use App\Services\AppConfig\CompanyIgvRateService;
+use App\Services\Inventory\InventoryProductService;
 use App\Services\Restaurant\RestaurantComandaGateway;
 use App\Services\Restaurant\RestaurantOrderService;
+use App\Services\Restaurant\RestaurantPrintJobService;
 use App\Services\Restaurant\RestaurantRecipeService;
 use App\Services\Sales\SalesLookupService;
 use Illuminate\Http\Request;
@@ -22,9 +26,11 @@ class RestaurantController extends Controller
     public function __construct(
         private RestaurantComandaGateway $gateway,
         private RestaurantOrderService $orderService,
+        private RestaurantPrintJobService $printJobService,
         private RestaurantRecipeService $recipeService,
         private CompanyIgvRateService $companyIgvRateService,
-        private SalesLookupService $salesLookupService
+        private SalesLookupService $salesLookupService,
+        private InventoryProductService $inventoryProductService
     ) {
     }
 
@@ -129,6 +135,8 @@ class RestaurantController extends Controller
                 ? (bool) $recipesBranchToggle
                 : ($recipesCompanyToggle !== null ? (bool) $recipesCompanyToggle : false);
 
+            $restaurantPosEnabled = $companyToggles->get('RESTAURANT_POS_ENABLED');
+
             $quickSaleEnabled = $companyToggles->get('RESTAURANT_QUICK_SALE_ENABLED');
 
             $sellerToCashierCompanyToggle = $companyToggles->get('SALES_SELLER_TO_CASHIER');
@@ -144,6 +152,7 @@ class RestaurantController extends Controller
                 'active_igv_rate_percent' => $this->companyIgvRateService->resolveActiveRatePercent($companyId),
                 'restaurant_price_includes_igv' => $restaurantPriceIncludesIgv,
                 'restaurant_recipes_enabled' => $restaurantRecipesEnabled,
+                'restaurant_pos_enabled' => $restaurantPosEnabled !== null ? (bool) $restaurantPosEnabled : false,
                 'restaurant_quick_sale_enabled' => $quickSaleEnabled !== null ? (bool) $quickSaleEnabled : false,
                 'sales_seller_to_cashier_enabled' => $sellerToCashierEnabled,
                 'document_kind_ids' => $documentKindIdsByCode,
@@ -154,10 +163,32 @@ class RestaurantController extends Controller
         return response()->json($payload);
     }
 
+    public function menuProducts(Request $request)
+    {
+        $companyId = (int) $request->attributes->get('resolved_company_id');
+        $search = trim((string) $request->query('search', ''));
+        $status = $request->query('status', '1');
+        $limit = (int) $request->query('limit', 200);
+        $autocomplete = filter_var($request->query('autocomplete', false), FILTER_VALIDATE_BOOLEAN);
+
+        return response()->json([
+            'data' => $this->inventoryProductService->listProducts(
+                $companyId,
+                $search,
+                $status,
+                $limit,
+                $autocomplete
+            ),
+        ]);
+    }
+
     public function fetchOrders(Request $request)
     {
         $authUser  = $request->attributes->get('auth_user');
         $companyId = (int) $request->attributes->get('resolved_company_id');
+        if ($guard = $this->restaurantPosGuard($companyId)) {
+            return $guard;
+        }
         $branchId  = $request->query('branch_id', $authUser->branch_id);
         $status    = strtoupper(trim((string) $request->query('status', '')));
         $search    = trim((string) $request->query('search', ''));
@@ -187,6 +218,9 @@ class RestaurantController extends Controller
     public function showOrder(Request $request, int $id)
     {
         $companyId = (int) $request->attributes->get('resolved_company_id');
+        if ($guard = $this->restaurantPosGuard($companyId)) {
+            return $guard;
+        }
 
         try {
             $result = $this->orderService->fetchOrderDetail($companyId, $id);
@@ -198,10 +232,102 @@ class RestaurantController extends Controller
         return response()->json(['data' => $result]);
     }
 
+    public function printJobs(Request $request)
+    {
+        $companyId = (int) $request->attributes->get('resolved_company_id');
+        if ($guard = $this->restaurantPosGuard($companyId)) {
+            return $guard;
+        }
+
+        $branchId = $request->query('branch_id');
+        $branchId = $branchId !== null && $branchId !== '' ? (int) $branchId : null;
+        $limit = min(100, max(1, (int) $request->query('limit', 50)));
+
+        return response()->json([
+            'data' => $this->printJobService->listQueuedJobs($companyId, $branchId, $limit),
+        ]);
+    }
+
+    public function kitchenPrinters(Request $request)
+    {
+        $companyId = (int) $request->attributes->get('resolved_company_id');
+        $branchId = $request->query('branch_id');
+        $branchId = $branchId !== null && $branchId !== '' ? (int) $branchId : null;
+
+        return response()->json([
+            'data' => $this->printJobService->listPrinters($companyId, $branchId),
+            'assignments' => $this->printJobService->listAssignments($companyId, $branchId),
+        ]);
+    }
+
+    public function createKitchenPrinter(UpsertKitchenPrinterRequest $request)
+    {
+        $companyId = (int) $request->attributes->get('resolved_company_id');
+        try {
+            $printer = $this->printJobService->savePrinter($companyId, $request->validated());
+        } catch (\RuntimeException $e) {
+            return response()->json(['message' => $e->getMessage()], (int) $e->getCode() ?: 422);
+        }
+
+        return response()->json(['data' => $printer], 201);
+    }
+
+    public function updateKitchenPrinter(UpsertKitchenPrinterRequest $request, int $id)
+    {
+        $companyId = (int) $request->attributes->get('resolved_company_id');
+        try {
+            $printer = $this->printJobService->savePrinter($companyId, $request->validated(), $id);
+        } catch (\RuntimeException $e) {
+            $code = (int) $e->getCode();
+            return response()->json(['message' => $e->getMessage()], $code >= 400 && $code <= 599 ? $code : 422);
+        }
+
+        return response()->json(['data' => $printer]);
+    }
+
+    public function assignProductKitchen(AssignProductKitchenRequest $request)
+    {
+        $companyId = (int) $request->attributes->get('resolved_company_id');
+        try {
+            $this->printJobService->assignProduct($companyId, $request->validated());
+        } catch (\RuntimeException $e) {
+            $code = (int) $e->getCode();
+            return response()->json(['message' => $e->getMessage()], $code >= 400 && $code <= 599 ? $code : 422);
+        }
+
+        return response()->json(['message' => 'Plato asignado a cocina.']);
+    }
+
+    public function updatePrintJob(Request $request, int $id)
+    {
+        $companyId = (int) $request->attributes->get('resolved_company_id');
+        if ($guard = $this->restaurantPosGuard($companyId)) {
+            return $guard;
+        }
+
+        $status = strtoupper(trim((string) $request->input('status', '')));
+        try {
+            $this->printJobService->updateJobStatus(
+                $companyId,
+                $id,
+                $status,
+                $request->input('error_message')
+            );
+        } catch (\InvalidArgumentException|\RuntimeException $e) {
+            $code = (int) $e->getCode();
+            return response()->json(['message' => $e->getMessage()], $code >= 400 && $code <= 599 ? $code : 422);
+        }
+
+        return response()->json(['message' => 'Estado de impresión actualizado.']);
+    }
+
     public function createOrder(CreateRestaurantOrderRequest $request)
     {
         $authUser  = $request->attributes->get('auth_user');
         $companyId = (int) $request->attributes->get('resolved_company_id');
+        if ($guard = $this->restaurantPosGuard($companyId)) {
+            return $guard;
+        }
 
         $payload   = $request->validated();
         $branchId  = (int) $payload['branch_id'];
@@ -251,6 +377,15 @@ class RestaurantController extends Controller
     {
         $authUser  = $request->attributes->get('auth_user');
         $companyId = (int) $request->attributes->get('resolved_company_id');
+        if ($guard = $this->restaurantPosGuard($companyId)) {
+            return $guard;
+        }
+        if ($this->isWaiter($authUser)) {
+            return response()->json([
+                'message' => 'El mozo registra pedidos; el cobro debe realizarlo caja.',
+                'feature_code' => 'RESTAURANT_WAITER_ORDER_ONLY',
+            ], 403);
+        }
         $orderId   = (int) $id;
 
         $payload = $request->validated();
@@ -280,6 +415,9 @@ class RestaurantController extends Controller
     {
         $authUser = $request->attributes->get('auth_user');
         $companyId = (int) $request->attributes->get('resolved_company_id');
+        if ($guard = $this->restaurantPosGuard($companyId)) {
+            return $guard;
+        }
         $branchId = $request->query('branch_id', $authUser->branch_id);
         $status = strtoupper(trim((string) $request->query('status', '')));
         $search = trim((string) $request->query('search', ''));
@@ -315,9 +453,25 @@ class RestaurantController extends Controller
         return response()->json($result);
     }
 
+    private function isWaiter(object $authUser): bool
+    {
+        $roleCode = strtoupper((string) ($authUser->role_code ?? ''));
+        $roleProfile = strtoupper((string) ($authUser->role_profile ?? ''));
+        foreach (['MOZO', 'MESERO', 'WAITER', 'CAMARERO'] as $token) {
+            if (str_contains($roleCode, $token) || str_contains($roleProfile, $token)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     public function updateComandaStatus(UpdateComandaStatusRequest $request, int $id)
     {
         $companyId = (int) $request->attributes->get('resolved_company_id');
+        if ($guard = $this->restaurantPosGuard($companyId)) {
+            return $guard;
+        }
 
         $payload = $request->validated();
 
@@ -375,6 +529,9 @@ class RestaurantController extends Controller
     public function preparationRequirements(Request $request, int $id)
     {
         $companyId = (int) $request->attributes->get('resolved_company_id');
+        if ($guard = $this->restaurantPosGuard($companyId)) {
+            return $guard;
+        }
 
         try {
             $result = $this->recipeService->resolvePreparationRequirements($companyId, $id);
@@ -390,6 +547,9 @@ class RestaurantController extends Controller
     {
         $authUser = $request->attributes->get('auth_user');
         $companyId = (int) $request->attributes->get('resolved_company_id');
+        if ($guard = $this->restaurantPosGuard($companyId)) {
+            return $guard;
+        }
         $branchId = $request->query('branch_id', $authUser->branch_id);
         $status = strtoupper(trim((string) $request->query('status', '')));
         $search = trim((string) $request->query('search', ''));
@@ -424,6 +584,9 @@ class RestaurantController extends Controller
     public function createTable(CreateRestaurantTableRequest $request)
     {
         $companyId = (int) $request->attributes->get('resolved_company_id');
+        if ($guard = $this->restaurantPosGuard($companyId)) {
+            return $guard;
+        }
 
         $payload = $request->validated();
         $branchId = (int) $payload['branch_id'];
@@ -454,6 +617,9 @@ class RestaurantController extends Controller
     public function updateTable(UpdateRestaurantTableRequest $request, int $id)
     {
         $companyId = (int) $request->attributes->get('resolved_company_id');
+        if ($guard = $this->restaurantPosGuard($companyId)) {
+            return $guard;
+        }
 
         $payload = $request->validated();
 
@@ -472,6 +638,22 @@ class RestaurantController extends Controller
         }
 
         return response()->json($result);
+    }
+
+    private function restaurantPosGuard(int $companyId): ?\Illuminate\Http\JsonResponse
+    {
+        $toggle = $this->salesLookupService
+            ->loadCompanyFeatureToggles($companyId)
+            ->firstWhere('feature_code', 'RESTAURANT_POS_ENABLED');
+
+        if ($toggle && (bool) $toggle->is_enabled) {
+            return null;
+        }
+
+        return response()->json([
+            'message' => 'El POS de restaurante no está habilitado para esta empresa.',
+            'feature_code' => 'RESTAURANT_POS_ENABLED',
+        ], 403);
     }
 
     private function resolveBearerToken(Request $request): ?string

@@ -190,10 +190,13 @@ Route::middleware(['auth.token', 'tenant.rate', 'tenant.response-delay', 'thrott
         // Restaurant operations (comandas & orders)
         Route::middleware('company.scope')->group(function () {
             Route::get('/restaurant/bootstrap', 'Api\\RestaurantController@bootstrap');
+            Route::get('/restaurant/menu-products', 'Api\\RestaurantController@menuProducts');
             Route::get('/restaurant/comandas', 'Api\\RestaurantController@comandas');
             Route::get('/restaurant/tables', 'Api\\RestaurantController@tables');
             Route::get('/restaurant/orders', 'Api\\RestaurantController@fetchOrders');
             Route::get('/restaurant/orders/{id}', 'Api\\RestaurantController@showOrder');
+            Route::get('/restaurant/print-jobs', 'Api\\RestaurantController@printJobs');
+            Route::get('/restaurant/kitchen-printers', 'Api\\RestaurantController@kitchenPrinters');
             Route::get('/restaurant/orders/{id}/preparation-requirements', 'Api\\RestaurantController@preparationRequirements');
             Route::get('/restaurant/recipes/{menuProductId}', 'Api\\RestaurantController@getRecipe');
         });
@@ -257,6 +260,10 @@ Route::middleware(['auth.token', 'tenant.rate', 'tenant.response-delay', 'thrott
             Route::put('/restaurant/comandas/{id}/status', 'Api\\RestaurantController@updateComandaStatus');
             Route::post('/restaurant/orders', 'Api\\RestaurantController@createOrder');
             Route::post('/restaurant/orders/{id}/checkout', 'Api\\RestaurantController@checkoutOrder');
+            Route::put('/restaurant/print-jobs/{id}', 'Api\\RestaurantController@updatePrintJob');
+            Route::post('/restaurant/kitchen-printers', 'Api\\RestaurantController@createKitchenPrinter');
+            Route::put('/restaurant/kitchen-printers/{id}', 'Api\\RestaurantController@updateKitchenPrinter');
+            Route::put('/restaurant/product-kitchen-assignment', 'Api\\RestaurantController@assignProductKitchen');
             Route::put('/restaurant/recipes/{menuProductId}', 'Api\\RestaurantController@upsertRecipe');
             Route::post('/restaurant/tables', 'Api\\RestaurantController@createTable');
             Route::put('/restaurant/tables/{id}', 'Api\\RestaurantController@updateTable');

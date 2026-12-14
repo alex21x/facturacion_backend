@@ -60,6 +60,7 @@ class AppConfigController extends Controller
     private array $verticalFeaturePreferenceCache = [];
 
     private const COMMERCE_FEATURE_CODES = [
+        'RESTAURANT_POS_ENABLED',
         'RESTAURANT_MENU_IGV_INCLUDED',
         'RESTAURANT_RECIPES_ENABLED',
         'RESTAURANT_QUICK_SALE_ENABLED',
@@ -95,6 +96,7 @@ class AppConfigController extends Controller
     ];
 
     private const ADMIN_COMMERCE_FEATURE_CODES = [
+        'RESTAURANT_POS_ENABLED',
         'PRODUCT_MULTI_UOM',
         'PRODUCT_UOM_CONVERSIONS',
         'PRODUCT_WHOLESALE_PRICING',

@@ -6,6 +6,7 @@ use App\Application\UseCases\Sales\CreateCommercialDocumentUseCase;
 use App\Contracts\VerticalSalesPolicy;
 use App\Services\Cash\CashMovementService;
 use App\Services\Cash\CashSessionService;
+use App\Services\Restaurant\RestaurantPrintJobService;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -23,7 +24,8 @@ class RestaurantOrderService implements VerticalSalesPolicy
     public function __construct(
         private CreateCommercialDocumentUseCase $createDocumentUseCase,
         private CashMovementService $cashMovementService,
-        private CashSessionService $cashSessionService
+        private CashSessionService $cashSessionService,
+        private RestaurantPrintJobService $printJobService
     ) {}
 
     // =========================================================================
@@ -132,6 +134,8 @@ class RestaurantOrderService implements VerticalSalesPolicy
                     'updated_at' => now(),
                 ]);
         }
+
+        $this->printJobService->enqueueOrder($companyId, $document);
     }
 
     // =========================================================================

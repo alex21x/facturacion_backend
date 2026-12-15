@@ -55,6 +55,32 @@ class PrepareConvertCommercialDocumentUseCase
             throw new SalesDocumentException('El documento origen no tiene items para convertir');
         }
 
+        $isTributaryConversion = in_array($targetDocumentKind, ['INVOICE', 'RECEIPT'], true);
+        $conversionTaxCategoryId = null;
+        $conversionTaxRate = 0.0;
+        $conversionPriceTaxMode = 'INCLUSIVE';
+
+        if ($isTributaryConversion) {
+            $taxCategories = collect($this->salesLookupService->resolveTaxCategoriesRows($companyId));
+            $requestedTaxCategoryId = isset($payload['tax_category_id']) && (int) $payload['tax_category_id'] > 0
+                ? (int) $payload['tax_category_id']
+                : null;
+            $taxCategory = $requestedTaxCategoryId !== null
+                ? $taxCategories->first(fn ($row) => (int) data_get($row, 'id', 0) === $requestedTaxCategoryId)
+                : $taxCategories->first(fn ($row) => (float) data_get($row, 'rate_percent', 0) > 0);
+
+            if (!$taxCategory) {
+                throw new SalesDocumentException('No se encontro una categoria tributaria valida para la conversion.', 422);
+            }
+
+            $conversionTaxCategoryId = (int) data_get($taxCategory, 'id');
+            $conversionTaxRate = max(0.0, (float) data_get($taxCategory, 'rate_percent', 0));
+            $conversionPriceTaxMode = strtoupper((string) ($payload['price_tax_mode'] ?? 'INCLUSIVE'));
+            if (!in_array($conversionPriceTaxMode, ['EXCLUSIVE', 'INCLUSIVE'], true)) {
+                $conversionPriceTaxMode = 'INCLUSIVE';
+            }
+        }
+
         $sourceItemIds = $sourceItems->pluck('id')->map(function ($rowId) {
             return (int) $rowId;
         })->values()->all();
@@ -101,17 +127,24 @@ class PrepareConvertCommercialDocumentUseCase
         // Total the converted document will have once the global discount (if flag active) is applied over the items.
         $sourceBranchId = $source->branch_id !== null ? (int) $source->branch_id : null;
         $itemDiscountEnabled = $this->isFeatureEnabledForBranch($companyId, $sourceBranchId, 'SALES_ITEM_DISCOUNT_ENABLED');
-        $sourceItemsTotal = (float) $sourceItems->sum(function ($item) use ($itemDiscountEnabled) {
-            $lineTotal = (float) $item->total;
-            if ($itemDiscountEnabled || (float) $item->discount_total <= 0) {
-                return $lineTotal;
-            }
-            $meta = is_string($item->metadata ?? null) ? json_decode($item->metadata, true) : (array) ($item->metadata ?? []);
-            if (filter_var($meta['is_free_operation'] ?? false, FILTER_VALIDATE_BOOLEAN)) {
-                return $lineTotal;
+        $sourceItemsTotal = (float) $sourceItems->sum(function ($item) use ($isTributaryConversion, $conversionTaxRate, $conversionPriceTaxMode, $itemDiscountEnabled) {
+            if (!$isTributaryConversion) {
+                $lineTotal = (float) $item->total;
+                if ($itemDiscountEnabled || (float) $item->discount_total <= 0) {
+                    return $lineTotal;
+                }
+
+                return (float) $item->subtotal + (float) $item->tax_total;
             }
 
-            return (float) $item->subtotal + (float) $item->tax_total;
+            $quantity = max(0.0, (float) $item->qty);
+            $unitPrice = max(0.0, (float) $item->unit_price);
+            $discount = $itemDiscountEnabled ? max(0.0, (float) $item->discount_total) : 0.0;
+            $amountAfterDiscount = max(0.0, ($quantity * $unitPrice) - $discount);
+            $lineTotal = $conversionPriceTaxMode === 'INCLUSIVE'
+                ? $amountAfterDiscount
+                : $amountAfterDiscount * (1 + ($conversionTaxRate / 100));
+            return $lineTotal;
         });
         $sourceGlobalDiscount = CommercialDocumentPolicy::resolveGlobalDiscount(
             $sourceMetadata,
@@ -207,7 +240,7 @@ class PrepareConvertCommercialDocumentUseCase
             throw new SalesDocumentException('Para convertir a boleta no se permite cliente con RUC. Active el flag de empresa si desea habilitar boleta con RUC.');
         }
 
-        $itemsPayload = $sourceItems->map(function ($item) use ($lotsByItem, $validProductMap) {
+        $itemsPayload = $sourceItems->map(function ($item) use ($lotsByItem, $validProductMap, $isTributaryConversion, $conversionTaxCategoryId, $conversionTaxRate, $conversionPriceTaxMode) {
             $itemLots = $lotsByItem->get((int) $item->id, collect())->map(function ($lot) {
                 return [
                     'lot_id' => (int) $lot->lot_id,
@@ -220,14 +253,56 @@ class PrepareConvertCommercialDocumentUseCase
                 $productId = null;
             }
 
+            if (!$isTributaryConversion) {
+                return [
+                    'line_no' => (int) $item->line_no,
+                    'product_id' => $productId,
+                    'unit_id' => $item->unit_id !== null ? (int) $item->unit_id : null,
+                    'price_tier_id' => $item->price_tier_id !== null ? (int) $item->price_tier_id : null,
+                    'tax_category_id' => $item->tax_category_id !== null ? (int) $item->tax_category_id : null,
+                    'description' => (string) $item->description,
+                    'qty' => (float) $item->qty,
+                    'qty_base' => (float) $item->qty_base,
+                    'conversion_factor' => (float) $item->conversion_factor,
+                    'base_unit_price' => (float) $item->base_unit_price,
+                    'unit_price' => (float) $item->unit_price,
+                    'unit_cost' => null,
+                    'wholesale_discount_percent' => (float) $item->wholesale_discount_percent,
+                    'price_source' => $item->price_source ?: 'MANUAL',
+                    'discount_total' => (float) $item->discount_total,
+                    'tax_total' => (float) $item->tax_total,
+                    'subtotal' => (float) $item->subtotal,
+                    'total' => (float) $item->total,
+                    'metadata' => is_string($item->metadata ?? null) ? (json_decode($item->metadata, true) ?: null) : null,
+                    'lots' => !empty($itemLots) ? $itemLots : null,
+                ];
+            }
+
+            $qty = max(0.0, (float) $item->qty);
+            $unitPrice = max(0.0, (float) $item->unit_price);
+            $discountTotal = max(0.0, (float) $item->discount_total);
+            $amountAfterDiscount = max(0.0, ($qty * $unitPrice) - $discountTotal);
+            if ($conversionPriceTaxMode === 'INCLUSIVE' && $conversionTaxRate > 0) {
+                $netAfterDiscount = $amountAfterDiscount / (1 + ($conversionTaxRate / 100));
+                $taxTotal = $amountAfterDiscount - $netAfterDiscount;
+                $subtotal = $netAfterDiscount + $discountTotal;
+            } else {
+                $subtotal = $qty * $unitPrice;
+                $taxTotal = $conversionTaxRate > 0
+                    ? max(0.0, $subtotal - $discountTotal) * ($conversionTaxRate / 100)
+                    : 0.0;
+            }
+
+
+
             return [
                 'line_no' => (int) $item->line_no,
                 'product_id' => $productId,
                 'unit_id' => $item->unit_id !== null ? (int) $item->unit_id : null,
                 'price_tier_id' => $item->price_tier_id !== null ? (int) $item->price_tier_id : null,
-                'tax_category_id' => $item->tax_category_id !== null ? (int) $item->tax_category_id : null,
+                'tax_category_id' => $conversionTaxCategoryId,
                 'description' => (string) $item->description,
-                'qty' => (float) $item->qty,
+                'qty' => $qty,
                 'qty_base' => (float) $item->qty_base,
                 'conversion_factor' => (float) $item->conversion_factor,
                 'base_unit_price' => (float) $item->base_unit_price,
@@ -235,10 +310,10 @@ class PrepareConvertCommercialDocumentUseCase
                 'unit_cost' => null,
                 'wholesale_discount_percent' => (float) $item->wholesale_discount_percent,
                 'price_source' => $item->price_source ?: 'MANUAL',
-                'discount_total' => (float) $item->discount_total,
-                'tax_total' => (float) $item->tax_total,
-                'subtotal' => (float) $item->subtotal,
-                'total' => (float) $item->total,
+                'discount_total' => round($discountTotal, 2),
+                'tax_total' => round($taxTotal, 2),
+                'subtotal' => round($subtotal, 2),
+                'total' => round($subtotal + $taxTotal - $discountTotal, 2),
                 'metadata' => is_string($item->metadata ?? null) ? (json_decode($item->metadata, true) ?: null) : null,
                 'lots' => !empty($itemLots) ? $itemLots : null,
             ];
@@ -249,6 +324,9 @@ class PrepareConvertCommercialDocumentUseCase
             'source_document_kind' => (string) $source->document_kind,
             'source_document_number' => $sourceNumber,
             'conversion_origin' => 'SALES_MODULE',
+            'conversion_tax_category_id' => $conversionTaxCategoryId,
+            'conversion_tax_rate_percent' => $conversionTaxRate,
+            'conversion_price_tax_mode' => $conversionPriceTaxMode,
             'stock_already_discounted' => $sourceHadStockImpact,
             'defer_sunat_send' => filter_var($payload['defer_sunat_send'] ?? false, FILTER_VALIDATE_BOOLEAN),
         ];

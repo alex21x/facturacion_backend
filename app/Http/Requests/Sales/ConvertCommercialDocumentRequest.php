@@ -21,6 +21,8 @@ class ConvertCommercialDocumentRequest extends ApiFirstErrorFallbackFormRequest
     {
         return [
             'target_document_kind' => 'required|string|in:INVOICE,RECEIPT,SALES_ORDER',
+            'tax_category_id' => 'nullable|integer|min:1',
+            'price_tax_mode' => 'nullable|string|in:EXCLUSIVE,INCLUSIVE',
             'series' => 'nullable|string|max:10',
             'issue_at' => 'nullable|date',
             'due_at' => 'nullable|date',

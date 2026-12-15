@@ -32,7 +32,7 @@ use Illuminate\Support\Carbon;
 
 class SalesDocumentApplicationService implements SalesDocumentApplicationServiceInterface
 {
-    private const SALES_PRINT_TEMPLATE_SIGNATURE = 'tpl7';
+    private const SALES_PRINT_TEMPLATE_SIGNATURE = 'tpl8';
 
     public function __construct(
         private SalesDocumentReadService $salesDocumentReadService,
@@ -431,8 +431,9 @@ class SalesDocumentApplicationService implements SalesDocumentApplicationService
         bool $isPublicPdfLink
     ): array {
         $normalizedFormat = in_array($format, ['ticket', 'a4'], true) ? $format : 'a4';
+        $relatedGuideNo = $this->resolveRelatedGuideNo($companyId, $documentId);
 
-        if (!$this->shouldUseSalesPrintCache()) {
+        if ($relatedGuideNo !== '' || !$this->shouldUseSalesPrintCache()) {
             return $this->buildCommercialDocumentPdfBinaryFresh($companyId, $documentId, $normalizedFormat, $isPublicPdfLink);
         }
 
@@ -1202,6 +1203,7 @@ class SalesDocumentApplicationService implements SalesDocumentApplicationService
     public function buildPrintableCommercialDocumentHtml(int $companyId, int $documentId, string $format = 'ticket'): string
     {
         $normalizedFormat = in_array($format, ['ticket', 'a4'], true) ? $format : 'ticket';
+        $relatedGuideNo = $this->resolveRelatedGuideNo($companyId, $documentId);
 
         // First attempt: retrieve from document-level cache
         if (class_exists(\App\Infrastructure\Repositories\Sales\Documents\CommercialDocumentPrintCacheService::class)) {
@@ -1209,7 +1211,12 @@ class SalesDocumentApplicationService implements SalesDocumentApplicationService
                 $printCacheService = app(\App\Infrastructure\Repositories\Sales\Documents\CommercialDocumentPrintCacheService::class);
                 $cachedHtml = $printCacheService->getCachedHtml($documentId, $normalizedFormat);
                 if ($cachedHtml !== null) {
-                    if (str_contains($cachedHtml, '<!--sales-print-template:' . self::SALES_PRINT_TEMPLATE_SIGNATURE . '-->')) {
+                    $cacheContainsCurrentGuide = $relatedGuideNo === ''
+                        || str_contains($cachedHtml, e($relatedGuideNo));
+                    if (
+                        $cacheContainsCurrentGuide
+                        && str_contains($cachedHtml, '<!--sales-print-template:' . self::SALES_PRINT_TEMPLATE_SIGNATURE . '-->')
+                    ) {
                         return $cachedHtml;
                     }
 
@@ -1222,7 +1229,7 @@ class SalesDocumentApplicationService implements SalesDocumentApplicationService
             }
         }
 
-        if (!$this->shouldUseSalesPrintCache()) {
+        if ($relatedGuideNo !== '' || !$this->shouldUseSalesPrintCache()) {
             return $this->buildPrintableCommercialDocumentHtmlFresh($companyId, $documentId, $normalizedFormat);
         }
 
@@ -1343,6 +1350,7 @@ class SalesDocumentApplicationService implements SalesDocumentApplicationService
 
         $issueDate = $this->formatDisplayDate((string) ($doc->issue_at ?? ''));
         $dueDate = $this->formatDisplayDateOnly((string) ($doc->due_at ?? ''));
+        $relatedGuideNo = $this->resolveRelatedGuideNo($companyId, $documentId);
         $guideNo = trim((string) (
             $metadata['guia']
             ?? $metadata['nro_guia']
@@ -1350,6 +1358,9 @@ class SalesDocumentApplicationService implements SalesDocumentApplicationService
             ?? $metadata['guideNumber']
             ?? ''
         ));
+        if ($guideNo === '' && $relatedGuideNo !== '') {
+            $guideNo = $relatedGuideNo;
+        }
 
         $electronicSignature = $this->normalizeElectronicSignatureValue($this->findFirstMetaStringValue($metadata, [
             'sunat_electronic_signature',
@@ -1661,6 +1672,32 @@ class SalesDocumentApplicationService implements SalesDocumentApplicationService
         ])->render();
 
         return '<!--sales-print-template:' . self::SALES_PRINT_TEMPLATE_SIGNATURE . '-->' . $html;
+    }
+
+    private function resolveRelatedGuideNo(int $companyId, int $documentId): string
+    {
+        $relatedGuide = DB::table('sales.gre_guides')
+            ->where('company_id', $companyId)
+            ->where('related_document_id', $documentId)
+            ->where('status', '<>', 'CANCELLED')
+            ->orderByDesc('id')
+            ->first(['identifier', 'series', 'number']);
+
+        if (!$relatedGuide) {
+            return '';
+        }
+
+        $identifier = trim((string) ($relatedGuide->identifier ?? ''));
+        if ($identifier !== '') {
+            return $identifier;
+        }
+
+        $series = trim((string) ($relatedGuide->series ?? ''));
+        $number = (int) ($relatedGuide->number ?? 0);
+
+        return $series !== '' && $number > 0
+            ? sprintf('%s-%08d', $series, $number)
+            : '';
     }
 
     private function resolvePaymentBrandLogoSources(): array

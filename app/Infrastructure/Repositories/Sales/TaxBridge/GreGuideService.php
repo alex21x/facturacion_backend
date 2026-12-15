@@ -2,6 +2,7 @@
 
 namespace App\Infrastructure\Repositories\Sales\TaxBridge;
 
+use App\Infrastructure\Repositories\Sales\Documents\CommercialDocumentPrintCacheService;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
@@ -47,7 +48,8 @@ class GreGuideService
 
     public function __construct(
         private TaxBridgeService $taxBridgeService,
-        private TaxBridgeAuditService $taxBridgeAuditService
+        private TaxBridgeAuditService $taxBridgeAuditService,
+        private CommercialDocumentPrintCacheService $commercialDocumentPrintCacheService
     )
     {
     }
@@ -519,6 +521,11 @@ class GreGuideService
             'updated_at' => now(),
         ]);
 
+        $relatedDocumentId = (int) ($payload['related_document_id'] ?? 0);
+        if ($relatedDocumentId > 0) {
+            $this->commercialDocumentPrintCacheService->invalidateDocumentCache($relatedDocumentId);
+        }
+
         return $this->show($companyId, (int) $guideId) ?? [];
     }
 
@@ -565,6 +572,14 @@ class GreGuideService
                 'updated_by' => $userId,
                 'updated_at' => now(),
             ]);
+
+        $previousRelatedDocumentId = (int) ($row->related_document_id ?? 0);
+        $currentRelatedDocumentId = (int) ($payload['related_document_id'] ?? $row->related_document_id ?? 0);
+        foreach (array_unique([$previousRelatedDocumentId, $currentRelatedDocumentId]) as $relatedDocumentId) {
+            if ($relatedDocumentId > 0) {
+                $this->commercialDocumentPrintCacheService->invalidateDocumentCache($relatedDocumentId);
+            }
+        }
 
         return $this->show($companyId, $guideId) ?? [];
     }
@@ -1210,6 +1225,11 @@ class GreGuideService
             'updated_by' => $userId,
         ]);
 
+        $relatedDocumentId = (int) ($row->related_document_id ?? 0);
+        if ($relatedDocumentId > 0) {
+            $this->commercialDocumentPrintCacheService->invalidateDocumentCache($relatedDocumentId);
+        }
+
         if ($row->related_document_id === null) {
             $this->reverseManualGuideInventoryImpact($companyId, (int) $guideId, $userId);
         }
@@ -1524,6 +1544,23 @@ class GreGuideService
         $modeCode     = (string) ($guide['transport_mode_code'] ?? '02');
         $modoLabel    = $modeCode === '01' ? 'Publico' : 'Privado';
         $status       = htmlspecialchars((string) ($guide['status'] ?? ''), ENT_QUOTES, 'UTF-8');
+        $relatedDocumentNumber = '-';
+        $relatedDocumentId = (int) ($guide['related_document_id'] ?? 0);
+        if ($relatedDocumentId > 0) {
+            $relatedDocument = DB::table('sales.commercial_documents')
+                ->where('company_id', $companyId)
+                ->where('id', $relatedDocumentId)
+                ->first(['document_kind', 'series', 'number']);
+
+            if ($relatedDocument) {
+                $relatedDocumentNumber = trim(
+                    (string) ($relatedDocument->series ?? '')
+                    . '-'
+                    . (string) ($relatedDocument->number ?? '')
+                );
+            }
+        }
+        $relatedDocumentNumber = htmlspecialchars($relatedDocumentNumber, ENT_QUOTES, 'UTF-8');
 
         // Transport details
         $vehiclePlaca    = htmlspecialchars((string) (($guide['vehicle']['placa'] ?? '') ?: ''), ENT_QUOTES, 'UTF-8');
@@ -1636,6 +1673,7 @@ class GreGuideService
   <div class="c title">GUIA DE REMISION ELECTRONICA</div>
   <div class="c docno">{$identifier}</div>
   <div class="c" style="font-size:8px;color:#555">Tipo: {$guideType}</div>
+  <div class="c" style="font-size:8px;color:#555">Comprobante relacionado: {$relatedDocumentNumber}</div>
   <div class="divider"></div>
   <div class="section-title">Destinatario</div>
   <div class="info-row"><span class="info-label">NOMBRE:</span><span class="info-value">{$destName}</span></div>
@@ -1783,6 +1821,7 @@ HTML;
             <p class="kv"><b>Fecha Emision:</b> {$issueDateText}</p>
       <p class="kv"><b>Fecha Traslado:</b> {$transferDate}</p>
       <p class="kv"><b>Motivo:</b> {$motivo}</p>
+            <p class="kv"><b>Comprobante relacionado:</b> {$relatedDocumentNumber}</p>
     </article>
   </section>
 

@@ -21,12 +21,22 @@ class InventoryProductService
 
 	public function createProduct(int $companyId, array $validated, ?int $userId = null): array
 	{
-		return $this->repository->createProduct($companyId, $validated, $userId);
+		$result = $this->repository->createProduct($companyId, $validated, $userId);
+		if ($result['ok'] ?? false) {
+			$this->repository->invalidateProductCacheForCompany($companyId);
+		}
+
+		return $result;
 	}
 
 	public function updateProduct(int $companyId, int $id, array $validated, ?int $userId = null): array
 	{
-		return $this->repository->updateProduct($companyId, $id, $validated, $userId);
+		$result = $this->repository->updateProduct($companyId, $id, $validated, $userId);
+		if ($result['ok'] ?? false) {
+			$this->repository->invalidateProductCacheForCompany($companyId);
+		}
+
+		return $result;
 	}
 
 	public function uploadProductImage(int $companyId, int $id, UploadedFile $image, ?int $userId = null): array

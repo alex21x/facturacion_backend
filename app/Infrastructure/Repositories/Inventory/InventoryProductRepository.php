@@ -21,7 +21,7 @@ class InventoryProductRepository implements InventoryProductRepositoryInterface
             0
         );
         $cacheKey = sprintf(
-            'inventory_products:%d:%s:%s:%d:%d:%d',
+            'inventory_products_v2:%d:%s:%s:%d:%d:%d',
             $companyId,
             md5(mb_strtolower(trim($search))),
             $status === null || $status === '' ? 'all' : (string) (int) $status,
@@ -38,11 +38,15 @@ class InventoryProductRepository implements InventoryProductRepositoryInterface
 
             if ($useLightweightList) {
                 $query = DB::table('inventory.products as p')
+                    ->leftJoin('inventory.categories as c', 'c.id', '=', 'p.category_id')
+                    ->leftJoin('core.units as u', 'u.id', '=', 'p.unit_id')
+                    ->leftJoin('inventory.product_lines as pl', 'pl.id', '=', 'p.line_id')
                     ->select([
                         'p.id',
                         'p.sku',
                         'p.barcode',
                         'p.unit_id',
+                        'p.category_id',
                         'p.name',
                         'p.sale_price',
                         'p.cost_price',
@@ -58,13 +62,13 @@ class InventoryProductRepository implements InventoryProductRepositoryInterface
                         'p.lot_tracking',
                         'p.has_expiration',
                         'p.status',
-                        DB::raw('NULL::text as category_name'),
-                        DB::raw('NULL::text as line_name'),
+                        DB::raw('c.name as category_name'),
+                        DB::raw('pl.name as line_name'),
                         DB::raw('NULL::text as brand_name'),
                         DB::raw('NULL::text as location_name'),
                         DB::raw('NULL::text as warranty_name'),
-                        DB::raw('NULL::text as unit_code'),
-                        DB::raw('NULL::text as unit_name'),
+                        DB::raw('u.code as unit_code'),
+                        DB::raw('u.name as unit_name'),
                         DB::raw('false as has_recipe'),
                     ])
                     ->where('p.company_id', $companyId)
@@ -112,6 +116,7 @@ class InventoryProductRepository implements InventoryProductRepositoryInterface
                     'p.sku',
                     'p.barcode',
                     'p.unit_id',
+                    'p.category_id',
                     'p.name',
                     'p.sale_price',
                     'p.cost_price',

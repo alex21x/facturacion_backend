@@ -4,9 +4,9 @@ namespace App\Infrastructure\Repositories\Restaurant;
 
 use App\Application\UseCases\Sales\CreateCommercialDocumentUseCase;
 use App\Contracts\VerticalSalesPolicy;
-use App\Services\Cash\CashMovementService;
 use App\Services\Cash\CashSessionService;
 use App\Services\Restaurant\RestaurantPrintJobService;
+use App\Infrastructure\Repositories\Sales\Documents\SalesDocumentCashPostingService;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -23,9 +23,9 @@ class RestaurantOrderService implements VerticalSalesPolicy
 {
     public function __construct(
         private CreateCommercialDocumentUseCase $createDocumentUseCase,
-        private CashMovementService $cashMovementService,
         private CashSessionService $cashSessionService,
-        private RestaurantPrintJobService $printJobService
+        private RestaurantPrintJobService $printJobService,
+        private SalesDocumentCashPostingService $cashPostingService
     ) {}
 
     // =========================================================================
@@ -180,20 +180,39 @@ class RestaurantOrderService implements VerticalSalesPolicy
         int $page,
         int $perPage,
         bool $includeItems = false,
-        bool $includeMeta = false
+        bool $includeMeta = false,
+        bool $cashierPending = false
     ): array {
-        $quickSaleEnabled = $this->isCommerceFeatureEnabledForContextWithDefault(
-            $companyId,
-            $branchId,
-            'RESTAURANT_QUICK_SALE_ENABLED',
-            false
-        );
-
         $base = DB::table('sales.commercial_documents as d')
             ->leftJoin('sales.customers as c', 'c.id', '=', 'd.customer_id')
             ->where('d.company_id', $companyId)
-            // Issued orders are final for comanda operations and should not stay in the kitchen board.
-            ->when(!$quickSaleEnabled, fn ($q) => $q->whereNotIn('d.status', ['VOID', 'CANCELED', 'ISSUED']))
+            ->whereNotIn('d.status', ['VOID', 'CANCELED'])
+            ->when($cashierPending, fn ($q) => $q->where(function ($pending) {
+                $pending->where(function ($draft) {
+                    $draft->where('d.status', 'DRAFT')
+                        ->whereRaw('COALESCE(d.paid_total, 0) <= 0')
+                        ->whereNotExists(function ($movement) {
+                            $movement->selectRaw('1')
+                                ->from('sales.cash_movements as cm_pending')
+                                ->whereColumn('cm_pending.ref_id', 'd.id')
+                                ->whereIn('cm_pending.ref_type', ['COMMERCIAL_DOCUMENT', 'SALES_ORDER'])
+                                ->whereRaw('COALESCE(cm_pending.amount, 0) > 0');
+                        })
+                        ->whereNotExists(function ($derivedDocument) {
+                            $derivedDocument->selectRaw('1')
+                                ->from('sales.commercial_documents as d_derived')
+                                ->whereColumn('d_derived.company_id', 'd.company_id')
+                                ->whereNotIn('d_derived.status', ['VOID', 'CANCELED'])
+                                ->whereRaw("COALESCE((d_derived.metadata->>'source_document_id')::BIGINT, 0) = d.id");
+                        });
+                })
+                    ->orWhere(function ($issued) {
+                        $issued->where('d.status', 'ISSUED')
+                            ->whereRaw("COALESCE(d.metadata->>'pending_cashier_checkout', 'false') = 'true'");
+                    });
+            }))
+            // Issued orders are final and must not reappear as waiter/kitchen orders.
+            ->when(!$cashierPending, fn ($q) => $q->whereNotIn('d.status', ['ISSUED']))
             ->when($branchId !== null, fn ($q) => $q->where('d.branch_id', $branchId))
             ->when($kitchenStatus !== '', fn ($q) => $q->whereRaw(
                 "UPPER(COALESCE(d.metadata->>'restaurant_order_status', 'PENDING')) = ?",
@@ -458,15 +477,48 @@ class RestaurantOrderService implements VerticalSalesPolicy
         if ($targetDocumentKind === 'SALES_ORDER') {
             $alreadyIssued = strtoupper((string) ($source->status ?? '')) === 'ISSUED';
             if ($alreadyIssued) {
-                return [
-                    'id' => (int) $source->id,
-                    'document_kind' => 'SALES_ORDER',
-                    'series' => (string) $source->series,
-                    'number' => (int) $source->number,
-                    'total' => (float) $source->total,
-                    'status' => 'ISSUED',
-                    'pending_cashier_checkout' => true,
-                ];
+                $issuedMetadata = is_string($source->metadata ?? null)
+                    ? (json_decode((string) $source->metadata, true) ?: [])
+                    : (is_array($source->metadata ?? null) ? $source->metadata : []);
+                $pendingCashierCheckout = filter_var(
+                    $issuedMetadata['pending_cashier_checkout'] ?? false,
+                    FILTER_VALIDATE_BOOLEAN
+                );
+
+                if (!$pendingCashierCheckout) {
+                    return [
+                        'id' => (int) $source->id,
+                        'document_kind' => 'SALES_ORDER',
+                        'series' => (string) $source->series,
+                        'number' => (int) $source->number,
+                        'total' => (float) $source->total,
+                        'status' => 'ISSUED',
+                        'pending_cashier_checkout' => false,
+                    ];
+                }
+
+                if ($cashRegisterId === null || $cashRegisterId <= 0 || $paymentMethodId === null || $paymentMethodId <= 0) {
+                    return [
+                        'id' => (int) $source->id,
+                        'document_kind' => 'SALES_ORDER',
+                        'series' => (string) $source->series,
+                        'number' => (int) $source->number,
+                        'total' => (float) $source->total,
+                        'status' => 'ISSUED',
+                        'pending_cashier_checkout' => true,
+                    ];
+                }
+
+                // An issued waiter order can still be awaiting the cashier's payment.
+                // Process it through the same quick-sale path when Caja supplies the payment.
+                $quickSaleEnabled = true;
+            }
+
+            // Caja sends both an open register and the selected payment method.
+            // In that case the order must be settled now, even when it is still DRAFT.
+            if ($cashRegisterId !== null && $cashRegisterId > 0
+                && $paymentMethodId !== null && $paymentMethodId > 0) {
+                $quickSaleEnabled = true;
             }
 
             $sourceMetadata = [];
@@ -542,11 +594,22 @@ class RestaurantOrderService implements VerticalSalesPolicy
                     $source->payment_method_id = $resolvedPaymentMethodId;
                     $source->paid_total = $paidAmount;
                     $source->metadata = $metadataJson;
-                    $this->cashMovementService->upsertSessionCommercialDocumentMovement(
+                    $this->cashPostingService->removeOrderMovements($companyId, (int) $source->id);
+                    $this->cashPostingService->registerCashIncomeFromDocument(
                         $companyId,
-                        (int) $cashSession->id,
-                        $source,
-                        $cashSession
+                        $source->branch_id !== null ? (int) $source->branch_id : null,
+                        (int) $cashSession->cash_register_id,
+                        (int) $source->id,
+                        (string) $source->document_kind,
+                        (string) $source->series,
+                        (int) $source->number,
+                        $paidAmount,
+                        (int) ($authUser->id ?? 0),
+                        [[
+                            'payment_method_id' => $resolvedPaymentMethodId,
+                            'amount' => $paidAmount,
+                            'status' => 'PAID',
+                        ]]
                     );
 
                     if ($tableId !== null) {
@@ -708,6 +771,7 @@ class RestaurantOrderService implements VerticalSalesPolicy
                 'source_document_kind'   => 'SALES_ORDER',
                 'source_document_number' => (string) $source->series . '-' . (string) $source->number,
                 'conversion_origin'      => 'RESTAURANT_CHECKOUT',
+                'checkout_payment_override' => true,
                 // Restaurant menu items should not trigger product-stock discount again at checkout.
                 // Real inventory consumption happens via recipe depletion on kitchen flow when enabled.
                 'stock_already_discounted' => true,
@@ -750,6 +814,11 @@ class RestaurantOrderService implements VerticalSalesPolicy
             'checkout_document_kind' => (string) ($document['document_kind'] ?? $targetDocumentKind),
             'checkout_document_number' => (string) (($document['series'] ?? '') . '-' . ($document['number'] ?? '')),
             'checked_out_at' => now('America/Lima')->toIso8601String(),
+            'payment_breakdown' => [[
+                'payment_method_id' => $resolvedPaymentMethodId,
+                'amount' => round((float) $source->total, 2),
+                'status' => 'PAID',
+            ]],
         ]);
 
         DB::table('sales.commercial_documents')
@@ -757,6 +826,8 @@ class RestaurantOrderService implements VerticalSalesPolicy
             ->where('company_id', $companyId)
             ->update([
                 'status' => 'ISSUED',
+                'payment_method_id' => $resolvedPaymentMethodId,
+                'paid_total' => round((float) $source->total, 2),
                 'metadata' => json_encode($finalSourceMetadata, JSON_UNESCAPED_UNICODE),
                 'updated_by' => (int) ($authUser->id ?? 0),
                 'updated_at' => now(),

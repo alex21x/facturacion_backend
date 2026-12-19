@@ -148,6 +148,20 @@ class SalesDocumentCashPostingService
         return $moved > 0;
     }
 
+    public function removeOrderMovements(int $companyId, int $sourceOrderId): bool
+    {
+        if (!$this->tableExists('sales.cash_movements')) {
+            return false;
+        }
+
+        return DB::table('sales.cash_movements')
+            ->where('company_id', $companyId)
+            ->where('ref_type', 'COMMERCIAL_DOCUMENT')
+            ->where('ref_id', $sourceOrderId)
+            ->whereIn('movement_type', ['IN', 'INCOME', 'OUT', 'EXPENSE'])
+            ->delete() > 0;
+    }
+
     private function tableExists(string $qualifiedTable): bool
     {
         [$schema, $table] = strpos($qualifiedTable, '.') === false ? ['public', $qualifiedTable] : explode('.', $qualifiedTable, 2);

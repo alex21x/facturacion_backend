@@ -3,6 +3,7 @@
 namespace App\Infrastructure\Repositories\Sales\Documents;
 
 use App\Application\DTOs\Sales\DocumentTotalsDTO;
+use App\Services\Sales\Documents\SalesDocumentException;
 use Illuminate\Support\Facades\DB;
 
 class SalesDocumentItemPreparationService

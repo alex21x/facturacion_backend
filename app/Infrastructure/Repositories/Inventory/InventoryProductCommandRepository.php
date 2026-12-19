@@ -1264,6 +1264,12 @@ class InventoryProductCommandRepository
 
     public function listProductMasters(int $companyId): array
     {
+        $categories = DB::table('inventory.categories')
+            ->select('id', 'name', 'status')
+            ->where('company_id', $companyId)
+            ->orderBy('name')
+            ->get();
+
         $lines = DB::table('inventory.product_lines')
             ->select('id', 'name', 'status')
             ->where('company_id', $companyId)
@@ -1289,6 +1295,7 @@ class InventoryProductCommandRepository
             ->get();
 
         return [
+            'categories' => $categories,
             'lines' => $lines,
             'brands' => $brands,
             'locations' => $locations,
@@ -1307,6 +1314,7 @@ class InventoryProductCommandRepository
         if ($normalizedName === '') {
             return ['ok' => false, 'status' => 422, 'message' => 'Name cannot be empty'];
         }
+        $isCategory = strtolower(trim($kind)) === 'category';
 
         $existing = DB::table($table)
             ->where('company_id', $companyId)
@@ -1315,12 +1323,11 @@ class InventoryProductCommandRepository
 
         if ($existing) {
             if ((int) $existing->status !== 1) {
-                DB::table($table)
-                    ->where('id', (int) $existing->id)
-                    ->update([
-                        'status' => 1,
-                        'updated_at' => now(),
-                    ]);
+                $changes = ['status' => 1];
+                if (!$isCategory) {
+                    $changes['updated_at'] = now();
+                }
+                DB::table($table)->where('id', (int) $existing->id)->update($changes);
             }
 
             return [
@@ -1330,14 +1337,19 @@ class InventoryProductCommandRepository
             ];
         }
 
-        $id = DB::table($table)->insertGetId([
+        $insert = [
             'company_id' => $companyId,
             'name' => $normalizedName,
             'status' => 1,
-            'created_by' => $userId,
-            'created_at' => now(),
-            'updated_at' => now(),
-        ]);
+        ];
+        if (!$isCategory) {
+            $insert += [
+                'created_by' => $userId,
+                'created_at' => now(),
+                'updated_at' => now(),
+            ];
+        }
+        $id = DB::table($table)->insertGetId($insert);
 
         return [
             'ok' => true,
@@ -1361,6 +1373,7 @@ class InventoryProductCommandRepository
         if (!$master) {
             return ['ok' => false, 'status' => 404, 'message' => 'Master not found'];
         }
+        $isCategory = strtolower(trim($kind)) === 'category';
 
         $changes = [];
 
@@ -1391,7 +1404,9 @@ class InventoryProductCommandRepository
             return ['ok' => false, 'status' => 422, 'message' => 'No changes provided'];
         }
 
-        $changes['updated_at'] = now();
+        if (!$isCategory) {
+            $changes['updated_at'] = now();
+        }
 
         DB::table($table)
             ->where('id', $id)
@@ -1602,6 +1617,7 @@ class InventoryProductCommandRepository
     private function resolveMasterTable(string $kind): ?string
     {
         return [
+            'category' => 'inventory.categories',
             'line' => 'inventory.product_lines',
             'brand' => 'inventory.product_brands',
             'location' => 'inventory.product_locations',

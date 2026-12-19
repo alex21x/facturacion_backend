@@ -9,7 +9,7 @@ class StoreProductMasterRequest extends ApiFormRequest
     public function rules(): array
     {
         return [
-            'kind' => 'required|string|in:line,brand,location,warranty',
+            'kind' => 'required|string|in:category,line,brand,location,warranty',
             'name' => 'required|string|max:120',
         ];
     }

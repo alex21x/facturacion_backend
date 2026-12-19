@@ -196,6 +196,7 @@ class RestaurantController extends Controller
         $perPage   = min(50, max(10, (int) $request->query('per_page', 12)));
         $includeItems = filter_var($request->query('include_items', false), FILTER_VALIDATE_BOOLEAN);
         $includeMeta = filter_var($request->query('include_meta', false), FILTER_VALIDATE_BOOLEAN);
+        $cashierPending = filter_var($request->query('cashier_pending', false), FILTER_VALIDATE_BOOLEAN);
 
         if ($branchId !== null && $branchId !== '') {
             $branchId = (int) $branchId;
@@ -205,7 +206,7 @@ class RestaurantController extends Controller
 
         try {
             $result = $this->orderService->fetchOrders(
-                $companyId, $branchId, $status, $search, $page, $perPage, $includeItems, $includeMeta
+                $companyId, $branchId, $status, $search, $page, $perPage, $includeItems, $includeMeta, $cashierPending
             );
         } catch (\RuntimeException $e) {
             $code = (int) $e->getCode();
@@ -363,11 +364,11 @@ class RestaurantController extends Controller
                 $warehouseId,
                 $payload
             );
+        } catch (\App\Services\Sales\Documents\SalesDocumentException $e) {
+            return response()->json(['message' => $e->getMessage()], $e->httpStatus());
         } catch (\RuntimeException $e) {
             $code = (int) $e->getCode();
             return response()->json(['message' => $e->getMessage()], $code >= 400 && $code <= 599 ? $code : 500);
-        } catch (\App\Services\Sales\Documents\SalesDocumentException $e) {
-            return response()->json(['message' => $e->getMessage()], $e->getCode() >= 400 ? $e->getCode() : 422);
         }
 
         return response()->json($result, 201);
@@ -401,11 +402,11 @@ class RestaurantController extends Controller
                 isset($payload['payment_method_id']) ? (int) $payload['payment_method_id'] : null,
                 $payload['notes'] ?? null
             );
+        } catch (\App\Services\Sales\Documents\SalesDocumentException $e) {
+            return response()->json(['message' => $e->getMessage()], $e->httpStatus());
         } catch (\RuntimeException $e) {
             $code = (int) $e->getCode();
             return response()->json(['message' => $e->getMessage()], $code >= 400 && $code <= 599 ? $code : 500);
-        } catch (\App\Services\Sales\Documents\SalesDocumentException $e) {
-            return response()->json(['message' => $e->getMessage()], $e->getCode() >= 400 ? $e->getCode() : 422);
         }
 
         return response()->json($result, 201);

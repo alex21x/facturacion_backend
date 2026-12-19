@@ -223,7 +223,8 @@ class SalesDocumentCreationService
                     ? $this->linePersistenceService->listPaidPayments($sourceDocumentId)
                     : [];
 
-                if ($sourcePaidPayments !== []) {
+                $checkoutPaymentOverride = (bool) ($metadata['checkout_payment_override'] ?? false);
+                if ($sourcePaidPayments !== [] && !$checkoutPaymentOverride) {
                     $pendingPayments = array_values(array_filter(
                         is_array($payload['payments'] ?? null) ? $payload['payments'] : [],
                         static fn ($payment): bool => is_array($payment)
@@ -260,6 +261,20 @@ class SalesDocumentCreationService
                 $paidTotal = $paymentSummary->paidTotal;
                 $paymentTotal = $paymentSummary->paymentTotal;
                 $pendingPayments = $paymentSummary->pendingPayments;
+
+                if (!$isCreditSale && $paidTotal > 0) {
+                    $paidPayment = collect($payload['payments'] ?? [])
+                        ->first(static function ($payment): bool {
+                            return is_array($payment)
+                                && strtoupper(trim((string) ($payment['status'] ?? 'PENDING'))) === 'PAID'
+                                && (int) ($payment['payment_method_id'] ?? 0) > 0
+                                && (float) ($payment['amount'] ?? 0) > 0;
+                        });
+
+                    if (is_array($paidPayment)) {
+                        $payload['payment_method_id'] = (int) $paidPayment['payment_method_id'];
+                    }
+                }
 
                 $this->paymentMetadataService->assertIssuedDocumentPaymentConsistency(
                     $isPreDocument,
@@ -353,7 +368,7 @@ class SalesDocumentCreationService
                 );
 
                 $transferredSourcePayments = false;
-                if ($sourcePaidPayments !== []) {
+                if ($sourcePaidPayments !== [] && !$checkoutPaymentOverride) {
                     $transferredSourcePayments = $this->linePersistenceService->transferPaidPayments(
                         $sourceDocumentId,
                         (int) $documentId
@@ -373,10 +388,16 @@ class SalesDocumentCreationService
                 }
 
                 $metadataPayload = is_array($payload['metadata'] ?? null) ? $payload['metadata'] : [];
-                $skipCashPostingForConvertedSalesOrder = $sourceDocumentId > 0 && $sourceDocumentKind === 'SALES_ORDER';
+                $skipCashPostingForConvertedSalesOrder = $sourceDocumentId > 0
+                    && $sourceDocumentKind === 'SALES_ORDER'
+                    && !$checkoutPaymentOverride;
 
                 $movedFromOrder = $skipCashPostingForConvertedSalesOrder
                     && $this->cashPostingService->reassignOrderMovementsToDocument($companyId, $sourceDocumentId, (int) $documentId);
+
+                if ($checkoutPaymentOverride && $sourceDocumentId > 0 && $sourceDocumentKind === 'SALES_ORDER') {
+                    $this->cashPostingService->removeOrderMovements($companyId, $sourceDocumentId);
+                }
 
                 if (!$movedFromOrder && !$transferredSourcePayments) {
                     $this->cashPostingService->registerCashIncomeFromDocument(

@@ -582,6 +582,25 @@ class CashController extends Controller
 
         $rows = is_array($metadata['payment_breakdown'] ?? null) ? $metadata['payment_breakdown'] : [];
         $normalized = [];
+        $paymentMethodIds = [];
+
+        foreach ($rows as $row) {
+            if (!is_array($row)) {
+                continue;
+            }
+
+            $methodId = isset($row['payment_method_id']) ? (int) $row['payment_method_id'] : 0;
+            if ($methodId > 0) {
+                $paymentMethodIds[$methodId] = $methodId;
+            }
+        }
+
+        $paymentMethodNames = $paymentMethodIds === []
+            ? []
+            : DB::table('master.payment_types')
+                ->whereIn('id', array_values($paymentMethodIds))
+                ->pluck('name', 'id')
+                ->all();
 
         foreach ($rows as $row) {
             if (!is_array($row)) {
@@ -595,9 +614,12 @@ class CashController extends Controller
             }
 
             $name = trim((string) ($row['payment_method_name'] ?? $row['method_name'] ?? $row['name'] ?? ''));
+            $methodId = isset($row['payment_method_id']) ? (int) $row['payment_method_id'] : 0;
+            if ($methodId > 0 && ($name === '' || preg_match('/^Metodo\s+#\d+$/i', $name) === 1)) {
+                $name = trim((string) ($paymentMethodNames[$methodId] ?? ''));
+            }
             if ($name === '') {
-                $methodId = isset($row['payment_method_id']) ? (int) $row['payment_method_id'] : 0;
-                $name = $methodId > 0 ? ('Metodo #' . $methodId) : 'Metodo de pago';
+                $name = 'Sin método de pago';
             }
 
             $normalized[] = [

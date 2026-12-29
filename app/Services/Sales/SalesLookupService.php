@@ -317,6 +317,49 @@ class SalesLookupService
         return $this->repository->loadFeatureTogglesForContext($companyId, $branchId);
     }
 
+    public function resolveDetractionAccountInfoForPrint(int $companyId, ?int $branchId): ?array
+    {
+        $featureToggles = $this->loadFeatureTogglesForContext($companyId, $branchId);
+        $branchToggle = collect($featureToggles['branch'] ?? [])
+            ->first(fn ($row) => strtoupper(trim((string) ($row->feature_code ?? ''))) === 'SALES_DETRACCION_ENABLED');
+        $companyToggle = collect($featureToggles['company'] ?? [])
+            ->first(fn ($row) => strtoupper(trim((string) ($row->feature_code ?? ''))) === 'SALES_DETRACCION_ENABLED');
+        $toggle = $branchToggle ?? $companyToggle;
+        $config = $toggle ? json_decode((string) ($toggle->config ?? ''), true) : [];
+        $config = is_array($config) ? $config : [];
+        $accountNumber = trim((string) ($config['account_number'] ?? ''));
+
+        if ($accountNumber !== '') {
+            return [
+                'bank_name' => trim((string) ($config['bank_name'] ?? '')),
+                'account_number' => $accountNumber,
+                'account_holder' => trim((string) ($config['account_holder'] ?? '')),
+            ];
+        }
+
+        $rawBankAccounts = $this->repository->resolveCompanyBankAccountsRaw($companyId);
+        $bankAccounts = is_array($rawBankAccounts)
+            ? $rawBankAccounts
+            : (is_string($rawBankAccounts) ? json_decode($rawBankAccounts, true) : []);
+        foreach (is_array($bankAccounts) ? $bankAccounts : [] as $account) {
+            if (!is_array($account)) {
+                continue;
+            }
+
+            $accountType = strtoupper(trim((string) ($account['account_type'] ?? '')));
+            $number = trim((string) ($account['account_number'] ?? ''));
+            if ($number !== '' && strpos($accountType, 'DETRACCION') !== false) {
+                return [
+                    'bank_name' => trim((string) ($account['bank_name'] ?? '')),
+                    'account_number' => $number,
+                    'account_holder' => trim((string) ($account['account_holder'] ?? '')),
+                ];
+            }
+        }
+
+        return null;
+    }
+
     public function enabledUnits(int $companyId): Collection
     {
         return $this->repository->enabledUnits($companyId);

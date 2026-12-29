@@ -55,6 +55,7 @@ class SalesDocumentTaxMetadataService
             if ($detraccionAccount) {
                 $metadata['detraccion_account_number'] = (string) ($detraccionAccount['account_number'] ?? '');
                 $metadata['detraccion_bank_name'] = (string) ($detraccionAccount['bank_name'] ?? '');
+                $metadata['detraccion_account_holder'] = (string) ($detraccionAccount['account_holder'] ?? '');
             }
         }
 

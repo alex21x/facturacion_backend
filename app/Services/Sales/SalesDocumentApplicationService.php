@@ -32,7 +32,7 @@ use Illuminate\Support\Carbon;
 
 class SalesDocumentApplicationService implements SalesDocumentApplicationServiceInterface
 {
-    private const SALES_PRINT_TEMPLATE_SIGNATURE = 'tpl11';
+    private const SALES_PRINT_TEMPLATE_SIGNATURE = 'tpl13';
 
     public function __construct(
         private SalesDocumentReadService $salesDocumentReadService,
@@ -1578,7 +1578,23 @@ class SalesDocumentApplicationService implements SalesDocumentApplicationService
         $detraccionRate = round((float) ($metadata['detraccion_rate_percent'] ?? 0), 2);
         $detraccionServiceCode = trim((string) ($metadata['detraccion_service_code'] ?? ''));
         $detraccionServiceName = trim((string) ($metadata['detraccion_service_name'] ?? ''));
+        $detraccionBankName = trim((string) ($metadata['detraccion_bank_name'] ?? ''));
         $detraccionAccountNumber = trim((string) ($metadata['detraccion_account_number'] ?? ''));
+        $detraccionAccountHolder = trim((string) ($metadata['detraccion_account_holder'] ?? ''));
+        if ($detraccionBankName === '' || $detraccionAccountNumber === '' || $detraccionAccountHolder === '') {
+            $detraccionAccount = $this->salesLookupService->resolveDetractionAccountInfoForPrint($companyId, $branchId);
+            if (is_array($detraccionAccount)) {
+                $detraccionBankName = $detraccionBankName !== ''
+                    ? $detraccionBankName
+                    : trim((string) ($detraccionAccount['bank_name'] ?? ''));
+                $detraccionAccountNumber = $detraccionAccountNumber !== ''
+                    ? $detraccionAccountNumber
+                    : trim((string) ($detraccionAccount['account_number'] ?? ''));
+                $detraccionAccountHolder = $detraccionAccountHolder !== ''
+                    ? $detraccionAccountHolder
+                    : trim((string) ($detraccionAccount['account_holder'] ?? ''));
+            }
+        }
         $hasDetraccion = !empty($metadata['has_detraccion'])
             || $detraccionAmount > 0
             || $detraccionServiceCode !== '';
@@ -1673,7 +1689,9 @@ class SalesDocumentApplicationService implements SalesDocumentApplicationService
             'detraccionRate' => number_format($detraccionRate, 2, '.', ''),
             'detraccionServiceCode' => $detraccionServiceCode,
             'detraccionServiceName' => $detraccionServiceName,
+            'detraccionBankName' => $detraccionBankName,
             'detraccionAccountNumber' => $detraccionAccountNumber,
+            'detraccionAccountHolder' => $detraccionAccountHolder,
             'globalDiscountTotal' => $globalDiscountTotal > 0 ? number_format($globalDiscountTotal, 2, '.', '') : null,
             'globalDiscountPercent' => $globalDiscountTotal > 0 ? number_format($globalDiscountPercent, 2, '.', '') : null,
             'itemDiscountTotal' => $itemDiscountTotal > 0 ? number_format($itemDiscountTotal, 2, '.', '') : null,

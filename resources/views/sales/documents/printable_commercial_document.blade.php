@@ -147,8 +147,8 @@
                         {{ $currency }} {{ $detraccionAmount }} ({{ $detraccionRate }}%)
                         @if ($detraccionServiceName !== '') - {{ $detraccionServiceName }}@endif
                         @if ($detraccionServiceCode !== '') | Codigo: {{ $detraccionServiceCode }}@endif
-                        @if ($detraccionAccountNumber !== '') | Cuenta: {{ $detraccionAccountNumber }}@endif
                     </div>
+                    <div><strong>CUENTA DETRACCION:</strong> {{ $detraccionAccountNumber !== '' ? $detraccionAccountNumber : '-' }}</div>
                 @endif
             </div>
             <div class="totals">
@@ -242,8 +242,8 @@
                     {{ $currency }} {{ $detraccionAmount }} ({{ $detraccionRate }}%)
                     @if ($detraccionServiceName !== '') - {{ $detraccionServiceName }}@endif
                     @if ($detraccionServiceCode !== '') | Codigo: {{ $detraccionServiceCode }}@endif
-                    @if ($detraccionAccountNumber !== '') | Cuenta: {{ $detraccionAccountNumber }}@endif
                 </div>
+                <div><strong>CUENTA DETRACCION:</strong> {{ $detraccionAccountNumber !== '' ? $detraccionAccountNumber : '-' }}</div>
             @endif
             <div class="ticket-summary-row"><span>CONDICION DE PAGO</span><span>{{ ($paymentCondition ?? 'CONTADO') === 'CREDITO' ? 'CREDITO' : 'CONTADO' }}</span></div>
             @if (empty($paymentBreakdown) && ($paymentCondition ?? 'CONTADO') !== 'CREDITO' && !empty($paymentMethod) && $paymentMethod !== '-')

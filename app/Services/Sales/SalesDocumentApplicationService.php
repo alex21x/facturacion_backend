@@ -32,7 +32,7 @@ use Illuminate\Support\Carbon;
 
 class SalesDocumentApplicationService implements SalesDocumentApplicationServiceInterface
 {
-    private const SALES_PRINT_TEMPLATE_SIGNATURE = 'tpl10';
+    private const SALES_PRINT_TEMPLATE_SIGNATURE = 'tpl11';
 
     public function __construct(
         private SalesDocumentReadService $salesDocumentReadService,

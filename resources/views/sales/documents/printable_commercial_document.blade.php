@@ -139,7 +139,18 @@
         </table>
 
         <section class="totals-wrap">
-            <div class="words"><strong>SON:</strong> {{ $totalWords }}</div>
+            <div class="words">
+                <div><strong>SON:</strong> {{ $totalWords }}</div>
+                @if ($hasDetraccion)
+                    <div class="detraccion-note">
+                        <strong>DETRACCION:</strong>
+                        {{ $currency }} {{ $detraccionAmount }} ({{ $detraccionRate }}%)
+                        @if ($detraccionServiceName !== '') - {{ $detraccionServiceName }}@endif
+                        @if ($detraccionServiceCode !== '') | Codigo: {{ $detraccionServiceCode }}@endif
+                        @if ($detraccionAccountNumber !== '') | Cuenta: {{ $detraccionAccountNumber }}@endif
+                    </div>
+                @endif
+            </div>
             <div class="totals">
                 <table>
                     <tr><td class="k2">OP. GRAVADAS</td><td class="v2">{{ $currency }} {{ $gravadaTotal ?? $subtotal }}</td></tr>
@@ -225,6 +236,15 @@
             @endif
             <div class="ticket-total"><span>TOTAL</span><span>{{ $currency }} {{ $grandTotal }}</span></div>
             <div class="ticket-words"><strong>SON:</strong> {{ $totalWords }}</div>
+            @if ($hasDetraccion)
+                <div class="detraccion-note">
+                    <strong>DETRACCION:</strong>
+                    {{ $currency }} {{ $detraccionAmount }} ({{ $detraccionRate }}%)
+                    @if ($detraccionServiceName !== '') - {{ $detraccionServiceName }}@endif
+                    @if ($detraccionServiceCode !== '') | Codigo: {{ $detraccionServiceCode }}@endif
+                    @if ($detraccionAccountNumber !== '') | Cuenta: {{ $detraccionAccountNumber }}@endif
+                </div>
+            @endif
             <div class="ticket-summary-row"><span>CONDICION DE PAGO</span><span>{{ ($paymentCondition ?? 'CONTADO') === 'CREDITO' ? 'CREDITO' : 'CONTADO' }}</span></div>
             @if (empty($paymentBreakdown) && ($paymentCondition ?? 'CONTADO') !== 'CREDITO' && !empty($paymentMethod) && $paymentMethod !== '-')
                 <div class="ticket-summary-row"><span>MEDIO DE PAGO</span><span>{{ $paymentMethod }}</span></div>

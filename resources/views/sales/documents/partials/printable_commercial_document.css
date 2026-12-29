@@ -57,6 +57,7 @@ body.format-ticket .k { width: 78px; }
 
 .totals-wrap { margin-top: 5px; display: table; width: 100%; }
 .words { display: table-cell; width: 64%; vertical-align: top; padding-right: 8px; font-size: 11px; }
+.detraccion-note { margin-top: 6px; font-size: 10px; line-height: 1.25; overflow-wrap: anywhere; }
 .totals { display: table-cell; width: 36%; vertical-align: top; }
 .totals table { width: 100%; border-collapse: collapse; }
 .totals td { border: 1px solid #111; padding: 3px 5px; font-size: 10.8px; }
@@ -68,6 +69,7 @@ body.format-ticket .k { width: 78px; }
 .ticket-summary-row { display: flex; justify-content: space-between; margin: 2px 0; font-size: 11px; }
 .ticket-total { display: flex; justify-content: space-between; border-top: 2px solid #1e3a8a; margin-top: 4px; padding-top: 4px; font-size: 14px; font-weight: 900; }
 .ticket-words { margin-top: 4px; font-size: 11px; line-height: 1.2; }
+body.format-ticket .detraccion-note { margin-top: 4px; font-size: 10px; line-height: 1.2; }
 
 .footer { margin-top: 5px; border-top: 1px solid #111; padding-top: 4px; font-size: 10px; }
 .bank-title { font-weight: 900; margin-bottom: 2px; }

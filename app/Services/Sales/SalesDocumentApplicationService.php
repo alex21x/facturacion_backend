@@ -32,7 +32,7 @@ use Illuminate\Support\Carbon;
 
 class SalesDocumentApplicationService implements SalesDocumentApplicationServiceInterface
 {
-    private const SALES_PRINT_TEMPLATE_SIGNATURE = 'tpl8';
+    private const SALES_PRINT_TEMPLATE_SIGNATURE = 'tpl10';
 
     public function __construct(
         private SalesDocumentReadService $salesDocumentReadService,
@@ -1574,6 +1574,14 @@ class SalesDocumentApplicationService implements SalesDocumentApplicationService
         $globalDiscountPercent = is_numeric($savedDiscountPercent) && (float) $savedDiscountPercent > 0
             ? min((float) $savedDiscountPercent, 100)
             : ($discountableAmount > 0 ? min(($globalDiscountTotal / $discountableAmount) * 100, 100) : 0);
+        $detraccionAmount = round((float) ($metadata['detraccion_amount'] ?? 0), 2);
+        $detraccionRate = round((float) ($metadata['detraccion_rate_percent'] ?? 0), 2);
+        $detraccionServiceCode = trim((string) ($metadata['detraccion_service_code'] ?? ''));
+        $detraccionServiceName = trim((string) ($metadata['detraccion_service_name'] ?? ''));
+        $detraccionAccountNumber = trim((string) ($metadata['detraccion_account_number'] ?? ''));
+        $hasDetraccion = !empty($metadata['has_detraccion'])
+            || $detraccionAmount > 0
+            || $detraccionServiceCode !== '';
         $showProductCodes = $this->supportService->isCommerceFeatureEnabledForContextWithDefault(
             $companyId,
             $branchId,
@@ -1660,6 +1668,12 @@ class SalesDocumentApplicationService implements SalesDocumentApplicationService
             'exoneradaTotal' => number_format($exoneradaTotal, 2, '.', ''),
             'taxTotal' => number_format($taxTotal, 2, '.', ''),
             'grandTotal' => number_format($grandTotal, 2, '.', ''),
+            'hasDetraccion' => $hasDetraccion,
+            'detraccionAmount' => number_format($detraccionAmount, 2, '.', ''),
+            'detraccionRate' => number_format($detraccionRate, 2, '.', ''),
+            'detraccionServiceCode' => $detraccionServiceCode,
+            'detraccionServiceName' => $detraccionServiceName,
+            'detraccionAccountNumber' => $detraccionAccountNumber,
             'globalDiscountTotal' => $globalDiscountTotal > 0 ? number_format($globalDiscountTotal, 2, '.', '') : null,
             'globalDiscountPercent' => $globalDiscountTotal > 0 ? number_format($globalDiscountPercent, 2, '.', '') : null,
             'itemDiscountTotal' => $itemDiscountTotal > 0 ? number_format($itemDiscountTotal, 2, '.', '') : null,
